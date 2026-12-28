@@ -1,137 +1,58 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
-import { createClient } from '@supabase/supabase-js';
-import { Mic, Phone, Paperclip, Send, ShieldCheck, MessageCircle, CircleUserRound, LogOut, PhoneOff } from 'lucide-react';
-import './style.css';
+import React,{useCallback,useEffect,useRef,useState} from 'react';
+import{createRoot}from'react-dom/client';
+import{createClient}from'@supabase/supabase-js';
+import{Mic,Phone,Paperclip,Send,ShieldCheck,MessageCircle,LogOut,PhoneOff,Search,Users,Video,FileText}from'lucide-react';
+import'./style.css';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
-
-function App() {
-  const [session, setSession] = useState(null);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [authMode, setAuthMode] = useState('login');
-  const [message, setMessage] = useState('');
-  const [messages, setMessages] = useState([]);
-  const [recording, setRecording] = useState(false);
-  const [status, setStatus] = useState('جاهز');
-  const [callState, setCallState] = useState('idle');
-  const [file, setFile] = useState(null);
-  const recorderRef = useRef(null);
-  const chunksRef = useRef([]);
-  const streamRef = useRef(null);
-  const audioRef = useRef(null);
-
-  useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
-    return () => listener.subscription.unsubscribe();
-  }, []);
-
-  async function authenticate(e) {
-    e.preventDefault();
-    if (!supabase) return setStatus('يلزم إعداد اتصال قاعدة البيانات أولاً.');
-    setStatus('جارٍ الاتصال...');
-    const result = authMode === 'signup'
-      ? await supabase.auth.signUp({ email, password })
-      : await supabase.auth.signInWithPassword({ email, password });
-    setStatus(result.error ? result.error.message : 'تم إرسال/إتمام طلب الدخول. تحقق من بريدك إن طُلب ذلك.');
-  }
-
-  async function logout() {
-    await supabase?.auth.signOut();
-    setSession(null);
-  }
-
-  async function startRecording() {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-      const recorder = new MediaRecorder(stream);
-      recorderRef.current = recorder;
-      chunksRef.current = [];
-      recorder.ondataavailable = (event) => { if (event.data.size) chunksRef.current.push(event.data); };
-      recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-        const url = URL.createObjectURL(blob);
-        setMessages(old => [...old, { kind: 'audio', url, name: 'رسالة صوتية', time: new Date().toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' }) }]);
-        stream.getTracks().forEach(track => track.stop());
-        streamRef.current = null;
-      };
-      recorder.start();
-      setRecording(true);
-      setStatus('يتم التسجيل... اضغط الإيقاف عند الانتهاء.');
-    } catch (err) {
-      setStatus('تعذر استخدام الميكروفون. افتح التطبيق عبر HTTPS واسمح بصلاحية الميكروفون.');
-    }
-  }
-
-  function stopRecording() {
-    if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
-    setRecording(false);
-  }
-
-  function sendText(e) {
-    e.preventDefault();
-    if (!message.trim() && !file) return;
-    if (file) setMessages(old => [...old, { kind: 'file', name: file.name, url: URL.createObjectURL(file), time: new Date().toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' }) }]);
-    if (message.trim()) setMessages(old => [...old, { kind: 'text', text: message.trim(), time: new Date().toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' }) }]);
-    setMessage('');
-    setFile(null);
-  }
-
-  async function beginCall() {
-    if (!navigator.mediaDevices?.getUserMedia) return setStatus('المتصفح لا يدعم المكالمات الصوتية.');
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach(track => track.stop());
-      setCallState('preview');
-      setStatus('تم اختبار إذن الميكروفون. ربط المكالمة بين مستخدمين يحتاج إعداد خادم الإشارات.');
-    } catch {
-      setStatus('لم تمنح إذن الميكروفون. اسمح به من إعدادات الموقع.');
-    }
-  }
-
-  return <main className="shell">
-    <header className="topbar">
-      <div className="brand"><div className="logo">J</div><div><h1>JANUARY</h1><span>تواصل بخصوصية</span></div></div>
-      <div className="secure"><ShieldCheck size={17}/> اتصال آمن</div>
-    </header>
-
-    {!session ? <section className="auth panel">
-      <div className="hero-icon"><MessageCircle size={30}/></div>
-      <h2>{authMode === 'login' ? 'مرحباً بعودتك' : 'إنشاء حساب جديد'}</h2>
-      <p>مساحة بسيطة للمحادثات والرسائل الصوتية.</p>
-      <form onSubmit={authenticate}>
-        <label>البريد الإلكتروني<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="name@example.com"/></label>
-        <label>كلمة المرور<input type="password" value={password} onChange={e=>setPassword(e.target.value)} minLength="6" required placeholder="••••••••"/></label>
-        <button className="primary" type="submit">{authMode === 'login' ? 'تسجيل الدخول' : 'إنشاء الحساب'}</button>
-      </form>
-      <button className="link" onClick={()=>setAuthMode(authMode === 'login' ? 'signup' : 'login')}>{authMode === 'login' ? 'ليس لديك حساب؟ أنشئ حساباً' : 'لديك حساب؟ سجل الدخول'}</button>
-      {!supabase && <div className="notice">نسخة تأسيسية: لم يتم ربط قاعدة البيانات بعد.</div>}
-      <small>{status}</small>
-    </section> : <section className="chat panel">
-      <div className="chat-head"><div className="avatar"><CircleUserRound/></div><div className="contact"><b>محادثاتي</b><span>ابدأ محادثة تجريبية على هذا الجهاز</span></div><button className="icon-btn" onClick={logout} title="تسجيل الخروج"><LogOut size={18}/></button></div>
-      <div className="privacy-note"><ShieldCheck size={16}/> الرسائل المعروضة هنا محلية على هذا الجهاز وليست مرسلة لمستخدم آخر بعد.</div>
-      <div className="messages">{messages.length === 0 ? <div className="empty">لا توجد رسائل بعد<br/><span>أرسل رسالة أو سجّل مقطعاً صوتياً للتجربة.</span></div> : messages.map((m,i)=><div className="bubble" key={i}>{m.kind === 'text' ? m.text : m.kind === 'audio' ? <><b>🎙 {m.name}</b><audio controls src={m.url}/></> : <a href={m.url} download={m.name}>📎 {m.name}</a>}<time>{m.time}</time></div>)}</div>
-      {file && <div className="file-chip">📎 {file.name} <button onClick={()=>setFile(null)}>×</button></div>}
-      <form className="composer" onSubmit={sendText}>
-        <label className="icon-btn attach"><Paperclip size={19}/><input type="file" onChange={e=>setFile(e.target.files?.[0] || null)}/></label>
-        <input value={message} onChange={e=>setMessage(e.target.value)} placeholder="اكتب رسالة..."/>
-        <button className="send" type="submit"><Send size={18}/></button>
-      </form>
-      <div className="actions">
-        <button className={recording ? 'record active' : 'record'} onClick={recording ? stopRecording : startRecording}><Mic size={18}/>{recording ? 'إيقاف التسجيل' : 'رسالة صوتية'}</button>
-        <button className="call" onClick={beginCall}><Phone size={18}/> اختبار إذن المكالمة</button>
-      </div>
-      {callState === 'preview' && <div className="call-note"><PhoneOff size={16}/> تم اختبار الميكروفون فقط؛ المكالمة الحقيقية لم تُفعّل بعد.</div>}
-      <small className="status">{status}</small>
-    </section>}
-    <footer>JANUARY · الخصوصية أولاً</footer>
-  </main>;
+const URL=import.meta.env.VITE_SUPABASE_URL||'https://jpsqkuhwpujqjbtciggr.supabase.co';
+const KEY=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY||'sb_publishable_D73ELFwU2-v0lBFH7VCV8w_NYv5RKX4';
+const db=createClient(URL,KEY);
+const BUCKET='january-media';
+const stamp=()=>new Date().toLocaleTimeString('ar',{hour:'2-digit',minute:'2-digit'});
+const errText=e=>e?.message||'حدث خطأ غير متوقع';
+function App(){
+ const[session,setSession]=useState(null),[mode,setMode]=useState('login'),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[username,setUsername]=useState('');
+ const[status,setStatus]=useState('جارٍ التحقق من الاتصال...'),[profile,setProfile]=useState(null),[people,setPeople]=useState([]),[search,setSearch]=useState('');
+ const[chats,setChats]=useState([]),[chat,setChat]=useState(null),[messages,setMessages]=useState([]),[draft,setDraft]=useState(''),[file,setFile]=useState(null),[busy,setBusy]=useState(false),[recording,setRecording]=useState(false);
+ const[call,setCall]=useState('idle'),[incoming,setIncoming]=useState(null),[muted,setMuted]=useState(false);
+ const recorder=useRef(null),chunks=useRef([]),localStream=useRef(null),pc=useRef(null),remoteAudio=useRef(null),pendingIce=useRef([]),channel=useRef(null),signalChannel=useRef(null),messagesEnd=useRef(null);
+ const user=session?.user;
+ useEffect(()=>{db.auth.getSession().then(({data})=>setSession(data.session));const{data:{subscription}}=db.auth.onAuthStateChange((_e,s)=>setSession(s));return()=>subscription.unsubscribe()},[]);
+ const loadProfile=useCallback(async()=>{if(!user)return;const{data,error}=await db.from('profiles').select('*').eq('id',user.id).maybeSingle();if(error)setStatus(errText(error));else setProfile(data)},[user]);
+ const loadChats=useCallback(async()=>{if(!user)return;const{data:members,error}=await db.from('conversation_members').select('conversation_id').eq('user_id',user.id);if(error){setStatus(errText(error));return}const ids=(members||[]).map(x=>x.conversation_id);if(!ids.length){setChats([]);return}const{data:cs,error:ce}=await db.from('conversations').select('id,is_group,title,updated_at').in('id',ids).order('updated_at',{ascending:false});if(ce){setStatus(errText(ce));return}const{data:all}=await db.from('conversation_members').select('conversation_id,user_id,profiles(username,display_name)').in('conversation_id',ids);setChats((cs||[]).map(c=>({...c,members:(all||[]).filter(m=>m.conversation_id===c.id)})))},[user]);
+ const loadMessages=useCallback(async id=>{const{data,error}=await db.from('messages').select('*').eq('conversation_id',id).is('deleted_at',null).order('created_at',{ascending:true}).limit(100);if(error){setStatus(errText(error));return}setMessages(data||[])},[]);
+ useEffect(()=>{if(!user)return;loadProfile();loadChats();const ch=db.channel('january-user-'+user.id).on('postgres_changes',{event:'*',schema:'public',table:'conversation_members',filter:'user_id=eq.'+user.id},()=>loadChats()).on('postgres_changes',{event:'*',schema:'public',table:'call_signals',filter:'recipient_id=eq.'+user.id},payload=>handleSignal(payload.new)).subscribe();channel.current=ch;return()=>{db.removeChannel(ch)}},[user,loadProfile,loadChats]);
+ useEffect(()=>{if(!chat)return;loadMessages(chat.id);const ch=db.channel('january-messages-'+chat.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:'conversation_id=eq.'+chat.id},payload=>setMessages(old=>old.some(m=>m.id===payload.new.id)?old:[...old,payload.new])).subscribe();return()=>{db.removeChannel(ch)}},[chat,loadMessages]);
+ useEffect(()=>{messagesEnd.current?.scrollIntoView({behavior:'smooth'})},[messages]);
+ async function auth(e){e.preventDefault();setBusy(true);setStatus('جارٍ تنفيذ الطلب...');try{let r;if(mode==='signup'){r=await db.auth.signUp({email,password,options:{data:{username:username.trim(),display_name:username.trim()}}})}else{r=await db.auth.signInWithPassword({email,password})}if(r.error)throw r.error;setStatus(mode==='signup'?'تم إنشاء الحساب. تحقق من بريدك إذا طلب التطبيق ذلك.':'تم تسجيل الدخول.')}catch(e){setStatus(errText(e))}finally{setBusy(false)}}
+ async function logout(){await hangup(false);await db.auth.signOut();setChat(null);setSession(null)}
+ async function findPeople(e){e?.preventDefault();if(!search.trim())return;const{data,error}=await db.from('profiles').select('id,username,display_name').ilike('username','%'+search.trim()+'%').neq('id',user.id).limit(20);if(error)setStatus(errText(error));else setPeople(data||[])}
+ async function openPerson(p){setBusy(true);try{const{data:id,error}=await db.rpc('create_direct_conversation',{target_user_id:p.id});if(error)throw error;await loadChats();const{data:c}=await db.from('conversations').select('id,is_group,title,updated_at').eq('id',id).single();setChat({...c,members:[{user_id:p.id,profiles:p},{user_id:user.id,profiles:profile}]});setPeople([]);setSearch('')}catch(e){setStatus(errText(e))}finally{setBusy(false)}}
+ async function sendText(e){e.preventDefault();if(!chat||!draft.trim())return;const body=draft.trim();setDraft('');const{error}=await db.from('messages').insert({conversation_id:chat.id,sender_id:user.id,message_type:'text',body});if(error){setDraft(body);setStatus(errText(error))}}
+ async function uploadFile(blob,name,type){const path=chat.id+'/'+user.id+'/'+Date.now()+'-'+name.replace(/[^a-zA-Z0-9._-]/g,'_');const{error:up}=await db.storage.from(BUCKET).upload(path,blob,{contentType:type,upsert:false});if(up)throw up;const{error}=await db.from('messages').insert({conversation_id:chat.id,sender_id:user.id,message_type:type.startsWith('audio/')?'audio':'file',storage_path:path,mime_type:type,body:null});if(error)throw error}
+ async function chooseFile(f){if(!f||!chat)return;if(f.size>25*1024*1024){setStatus('الحد الأقصى للملف 25 ميغابايت.');return}setBusy(true);try{await uploadFile(f,f.name,f.type||'application/octet-stream');setStatus('تم إرسال الملف.')}catch(e){setStatus(errText(e))}finally{setBusy(false)}}
+ async function startRec(){try{if(!navigator.mediaDevices?.getUserMedia)throw Error('افتح الموقع عبر HTTPS واستخدم متصفحاً حديثاً.');const stream=await navigator.mediaDevices.getUserMedia({audio:true});localStream.current=stream;const mime=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?'audio/webm;codecs=opus':'audio/mp4';const rec=new MediaRecorder(stream,MediaRecorder.isTypeSupported(mime)?{mimeType:mime}:undefined);recorder.current=rec;chunks.current=[];rec.ondataavailable=e=>{if(e.data.size)chunks.current.push(e.data)};rec.onstop=async()=>{const blob=new Blob(chunks.current,{type:rec.mimeType||'audio/webm'});stream.getTracks().forEach(t=>t.stop());localStream.current=null;try{await uploadFile(blob,'voice-'+Date.now()+'.webm',blob.type||'audio/webm');setStatus('تم إرسال الرسالة الصوتية.')}catch(e){setStatus(errText(e))}};rec.start();setRecording(true);setStatus('التسجيل جارٍ... اضغط إيقاف للإرسال.')}catch(e){setStatus('تعذر تشغيل الميكروفون: '+errText(e)+' — اسمح بصلاحية الميكروفون من إعدادات الموقع.')}}
+ function stopRec(){if(recorder.current?.state==='recording')recorder.current.stop();setRecording(false)}
+ async function signedUrl(path){const{data,error}=await db.storage.from(BUCKET).createSignedUrl(path,300);if(error)throw error;return data.signedUrl}
+ async function openMedia(m){try{const url=await signedUrl(m.storage_path);if(m.message_type==='audio'){const a=new Audio(url);await a.play()}else window.open(url,'_blank','noopener')}catch(e){setStatus(errText(e))}}
+ function peerId(){return chat?.members?.find(m=>m.user_id!==user.id)?.user_id}
+ async function setupPeer(){const p=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]});pc.current=p;p.ontrack=e=>{if(remoteAudio.current)remoteAudio.current.srcObject=e.streams[0]};p.onicecandidate=e=>{if(e.candidate&&chat&&peerId())db.from('call_signals').insert({conversation_id:chat.id,sender_id:user.id,recipient_id:peerId(),signal_type:'ice',payload:e.candidate.toJSON()})};p.onconnectionstatechange=()=>{if(['failed','disconnected','closed'].includes(p.connectionState))setStatus('انقطع اتصال المكالمة.')} ;const stream=await navigator.mediaDevices.getUserMedia({audio:true});localStream.current=stream;stream.getTracks().forEach(t=>p.addTrack(t,stream));return p}
+ async function startCall(){if(!chat||!peerId())return setStatus('افتح محادثة مع مستخدم أولاً.');try{setCall('calling');const p=await setupPeer();const offer=await p.createOffer();await p.setLocalDescription(offer);const{error}=await db.from('call_signals').insert({conversation_id:chat.id,sender_id:user.id,recipient_id:peerId(),signal_type:'offer',payload:offer});if(error)throw error;setStatus('جارٍ الاتصال بالطرف الآخر...')}catch(e){await hangup(false);setStatus('تعذر بدء المكالمة: '+errText(e))}}
+ async function handleSignal(s){if(!s||s.sender_id===user?.id)return;if(s.signal_type==='offer'){setIncoming(s);return}if(s.signal_type==='answer'&&pc.current){await pc.current.setRemoteDescription(s.payload);for(const c of pendingIce.current)await pc.current.addIceCandidate(c);pendingIce.current=[];setCall('active')}else if(s.signal_type==='ice'&&pc.current){const c=new RTCIceCandidate(s.payload);if(pc.current.remoteDescription)await pc.current.addIceCandidate(c);else pendingIce.current.push(c)}else if(['hangup','reject'].includes(s.signal_type)){await hangup(false);setStatus(s.signal_type==='reject'?'تم رفض المكالمة.':'أنهى الطرف الآخر المكالمة.');setIncoming(null)}}
+ async function answerCall(){try{const s=incoming;if(!s)return;const p=await setupPeer();await p.setRemoteDescription(s.payload);for(const c of pendingIce.current)await p.addIceCandidate(c);pendingIce.current=[];const answer=await p.createAnswer();await p.setLocalDescription(answer);const{error}=await db.from('call_signals').insert({conversation_id:s.conversation_id,sender_id:user.id,recipient_id:s.sender_id,signal_type:'answer',payload:answer});if(error)throw error;setIncoming(null);setCall('active');setStatus('المكالمة متصلة.')}catch(e){setStatus('تعذر الرد: '+errText(e));await hangup(false)}}
+ async function rejectCall(){if(incoming)await db.from('call_signals').insert({conversation_id:incoming.conversation_id,sender_id:user.id,recipient_id:incoming.sender_id,signal_type:'reject',payload:{}});setIncoming(null)}
+ async function hangup(send=true){const p=pc.current;pc.current=null;if(send&&chat&&peerId())await db.from('call_signals').insert({conversation_id:chat.id,sender_id:user.id,recipient_id:peerId(),signal_type:'hangup',payload:{}});p?.close();localStream.current?.getTracks().forEach(t=>t.stop());localStream.current=null;setCall('idle');setIncoming(null)}
+ const otherName=c=>c.members?.find(m=>m.user_id!==user?.id)?.profiles?.display_name||c.members?.find(m=>m.user_id!==user?.id)?.profiles?.username||'محادثة جديدة';
+ return <main className="shell"><header className="topbar"><div className="brand"><div className="logo">J</div><div><h1>JANUARY</h1><span>محادثات صوتية خاصة</span></div></div><div className="secure"><ShieldCheck size={17}/> حماية الحساب</div></header>
+ {!session?<section className="auth panel"><div className="hero-icon"><MessageCircle size={30}/></div><h2>{mode==='login'?'مرحباً بعودتك':'إنشاء حساب جديد'}</h2><p>سجّل الدخول لبدء محادثاتك الخاصة.</p><form onSubmit={auth}>{mode==='signup'&&<label>اسم المستخدم<input value={username} onChange={e=>setUsername(e.target.value.replace(/[^a-zA-Z0-9_]/g,''))} minLength="3" maxLength="24" required placeholder="username"/></label>}<label>البريد الإلكتروني<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required placeholder="name@example.com"/></label><label>كلمة المرور<input type="password" value={password} onChange={e=>setPassword(e.target.value)} minLength="6" required placeholder="6 أحرف على الأقل"/></label><button className="primary" disabled={busy}>{busy?'انتظر...':mode==='login'?'تسجيل الدخول':'إنشاء الحساب'}</button></form><button className="link" onClick={()=>setMode(mode==='login'?'signup':'login')}>{mode==='login'?'ليس لديك حساب؟ أنشئ حساباً':'لديك حساب؟ سجل الدخول'}</button><small>{status}</small></section>:<section className="workspace"><aside className="sidebar panel"><div className="chat-head"><div className="avatar">{(profile?.display_name||user.email||'J')[0]?.toUpperCase()}</div><div className="contact"><b>{profile?.display_name||profile?.username||user.email}</b><span>متصل بالحساب</span></div><button className="icon-btn" onClick={logout}><LogOut size={18}/></button></div><form className="search" onSubmit={findPeople}><input placeholder="ابحث باسم المستخدم..." value={search} onChange={e=>setSearch(e.target.value)}/><button className="icon-btn"><Search size={18}/></button></form>{people.map(p=><button className="person" key={p.id} onClick={()=>openPerson(p)}><div className="avatar">{(p.display_name||p.username||'?')[0]}</div><span>{p.display_name||p.username}</span></button>)}<h3>المحادثات</h3>{chats.map(c=><button className={'person '+(chat?.id===c.id?'selected':'')} key={c.id} onClick={()=>setChat(c)}><div className="avatar"><MessageCircle size={18}/></div><span>{c.title||otherName(c)}</span></button>)}{!chats.length&&<p className="muted">ابحث عن اسم مستخدم لبدء محادثة.</p>}</aside>
+ <section className="chat panel"><div className="chat-head"><div className="avatar"><Users/></div><div className="contact"><b>{chat?otherName(chat):'اختر محادثة'}</b><span>{chat?'رسائل متزامنة عبر الإنترنت':'ابحث عن مستخدم لبدء الدردشة'}</span></div>{chat&&<button className="call" onClick={startCall}><Phone size={18}/> اتصال صوتي</button>}</div>
+ {incoming&&<div className="incoming"><b>مكالمة صوتية واردة</b><button className="primary" onClick={answerCall}>رد</button><button className="danger" onClick={rejectCall}>رفض</button></div>}
+ {call!=='idle'&&<div className="call-note"><span>{call==='active'?'المكالمة متصلة':'جارٍ الاتصال...'}</span><button className="danger" onClick={()=>hangup(true)}><PhoneOff size={16}/> إنهاء</button><button className="icon-btn" onClick={()=>{if(localStream.current){localStream.current.getAudioTracks().forEach(t=>t.enabled=muted);setMuted(!muted)}}}>{muted?'إلغاء كتم':'كتم'}</button></div>}
+ <audio ref={remoteAudio} autoPlay playsInline/>
+ <div className="privacy-note"><ShieldCheck size={16}/> المحادثة متاحة لأعضائها فقط وفق سياسات قاعدة البيانات.</div>
+ <div className="messages">{!chat?<div className="empty">أهلاً بك في JANUARY<br/><span>اختر محادثة أو ابحث عن مستخدم.</span></div>:messages.length===0?<div className="empty">لا توجد رسائل بعد<br/><span>ابدأ المحادثة الآن.</span></div>:messages.map(m=><div className={'bubble '+(m.sender_id===user.id?'mine':'')} key={m.id}>{m.message_type==='text'?m.body:<button className="media-link" onClick={()=>openMedia(m)}>{m.message_type==='audio'?'🎙 تشغيل رسالة صوتية':'📎 فتح الملف'}</button>}<time>{new Date(m.created_at).toLocaleTimeString('ar',{hour:'2-digit',minute:'2-digit'})}</time></div>)}<div ref={messagesEnd}/></div>
+ {chat&&<><form className="composer" onSubmit={sendText}><label className="icon-btn attach"><Paperclip size={19}/><input type="file" onChange={e=>chooseFile(e.target.files?.[0])}/></label><input value={draft} onChange={e=>setDraft(e.target.value)} placeholder="اكتب رسالة..." /><button className="send" disabled={busy}><Send size={18}/></button></form><div className="actions"><button className={recording?'record active':'record'} onClick={recording?stopRec:startRec}><Mic size={18}/>{recording?'إيقاف وإرسال':'رسالة صوتية'}</button></div></>}
+ <small className="status">{status}</small></section></section>}
+ <footer>JANUARY · خصوصيتك أولاً · لا تشارك كلمة مرورك مع أحد</footer></main>
 }
-
 createRoot(document.getElementById('root')).render(<App/>);
